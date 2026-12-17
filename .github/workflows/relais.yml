@@ -20,9 +20,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - name: Lire Météo-France
+      - name: Lire Météo-France et Skitour
         env:
           METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
+          SKITOUR_API_KEY: ${{ secrets.SKITOUR_API_KEY }}
         run: python3 relais/relais.py
       - name: Publier les données
         run: |

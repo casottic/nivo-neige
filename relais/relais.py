@@ -1,11 +1,12 @@
 """Relais Météo-France -> fichiers JSON publics, pour un widget de ski de randonnée.
 
 - data/historique.json : relevés horaires des nivôses sur 8 jours (l'API ne garde que quelques heures)
-- data/neige.json      : dernier état des nivôses et des bulletins avalanche (BERA)
+- data/neige.json      : dernier état des nivôses, des bulletins avalanche (BERA) et des sorties Skitour
 
-La clé est lue dans METEOFRANCE_API_KEY et n'est jamais écrite.
-Source des données : Météo-France, Licence Ouverte 2.0.
+Les clés sont lues dans METEOFRANCE_API_KEY et SKITOUR_API_KEY et ne sont jamais écrites.
+Sources : Météo-France (Licence Ouverte 2.0) ; Skitour (faits et lien vers la sortie, jamais le récit ni les photos).
 """
+import html
 import json
 import os
 import sys
@@ -18,12 +19,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = "https://public-api.meteofrance.fr/public"
-MASSIFS = {"8": "Belledonne", "7": "Chartreuse", "14": "Vercors", "15": "Oisans"}
+MASSIFS = {"8": "Belledonne", "15": "Oisans", "19": "Champsaur"}
 STATIONS = {  # identifiant: (nom, altitude, massif du bulletin ou None)
     "38005402": ("Aigleton", 2240, "8"), "38395403": ("Saint-Hilaire", 1756, "7"), "38472403": ("Col de Porte", 1325, "7"),
     "38187400": ("Le Gua", 1646, "14"), "05063402": ("La Meije", 3093, "15"), "38375402": ("Les Écrins", 2970, "15"),
     "05079402": ("Galibier", 2559, None), "73306401": ("Les Rochilles", 2444, None), "73139401": ("Allant", 1684, None),
-    "05096404": ("Orcières", 2280, None), "73071403": ("Bellecôte", 2992, None), "73093001": ("Grande Parei", 2260, None),
+    "05096404": ("Orcières", 2280, "19"), "73071403": ("Bellecôte", 2992, None), "73093001": ("Grande Parei", 2260, None),
     "73296406": ("Le Chevril", 2559, None), "73040402": ("Bonneval", 2741, None), "74056405": ("Aiguilles Rouges", 2365, None),
     "74056421": ("Le Couvercle", 2758, None),
 }
@@ -31,6 +32,8 @@ CATCH_UP = 4        # heures relues à chaque passage, pour combler un passage m
 KEEP_DAYS = 8
 DATA = Path("data")
 KEY = os.environ.get("METEOFRANCE_API_KEY", "").strip()
+SKITOUR_KEY = os.environ.get("SKITOUR_API_KEY", "").strip()
+OUTING_DAYS, OUTINGS = 21, 12
 FMT = "%Y-%m-%dT%H:%MZ"
 
 
@@ -115,7 +118,7 @@ def station_state(sid, rows, now):
     for h in range(168, -1, -6):
         r = rows.get((t0 - timedelta(hours=h)).strftime(FMT))
         series.append(r[0] if r else None)
-    return {**out, "heure": last, "neige": snow, "d24": delta(24), "d72": delta(72), "t": temp, "vent": wind, "dir": wind_dir,
+    return {**out, "heure": last, "neige": snow, "d12": delta(12), "d24": delta(24), "d72": delta(72), "t": temp, "vent": wind, "dir": wind_dir,
             "raf": gust, "raf_dir": gust_dir, "raf24": top[0], "raf24_dir": top[1], "tmin24": min(temps, default=None),
             "tmax24": max(temps, default=None), "heures24": len(day), "serie_6h": series}
 
@@ -123,6 +126,23 @@ def station_state(sid, rows, now):
 def text_of(root, path):
     e = root.find(path)
     return " ".join((e.text or "").split()) if e is not None else ""
+
+
+def quality(root):
+    """Le texte « qualité de la neige », découpé selon ses propres intertitres."""
+    e, out = root.find("./QUALITE/TEXTE"), []
+    for block in ((e.text or "") if e is not None else "").split("\n"):
+        block = " ".join(block.split())
+        if not block:
+            continue
+        head, sep, rest = block.partition(":")
+        if sep and len(head) < 45 and rest.strip():
+            out.append([head.strip(), rest.strip()])
+        elif out:
+            out[-1][1] += " " + block
+        else:
+            out.append(["", block])
+    return out
 
 
 def parse_bulletin(xml):
@@ -137,13 +157,56 @@ def parse_bulletin(xml):
         "commentaire": risk.get("COMMENTAIRE", ""), "j2_texte": text_of(root, ".//CommentaireRisqueJ2"),
         "pentes": [d for d in ("N", "NE", "E", "SE", "S", "SW", "W", "NW") if slope is not None and slope.get(d) == "true"], "pentes_texte": slope.get("COMMENTAIRE", "") if slope is not None else "",
         "situations": [int(sat.get(k)) for k in ("SAT1", "SAT2") if sat is not None and (sat.get(k) or "").isdigit()],
-        "spontane": text_of(root, ".//NATUREL"), "skieur": text_of(root, ".//ACCIDENTEL"), "stabilite": text_of(root, "./STABILITE/TEXTE"), "qualite": text_of(root, "./QUALITE/TEXTE"), "avis": text_of(root, ".//AVIS"),
+        "spontane": text_of(root, ".//NATUREL"), "skieur": text_of(root, ".//ACCIDENTEL"), "stabilite": text_of(root, "./STABILITE/TEXTE"), "qualite": quality(root), "avis": text_of(root, ".//AVIS"),
         "neige": None if cover is None else {"limite_n": i(cover.get("LimiteNord")), "limite_s": i(cover.get("LimiteSud")), "niveaux": [[int(n.get("ALTI")), i(n.get("N")), i(n.get("S"))] for n in cover.findall("NIVEAU")]},
         "fraiche": None if fresh is None else {"alt": i(fresh.get("ALTITUDESS")), "jours": [[n.get("DATE")[:10], i(n.get("SS24Min")), i(n.get("SS24Max"))] for n in fresh.findall("NEIGE24H")]},
         "meteo": None if meteo is None else {"alt1": i(meteo.get("ALTITUDEVENT1")), "alt2": i(meteo.get("ALTITUDEVENT2")), "texte": " ".join(text_of(root, "./METEO/COMMENTAIRE").split()),
                                              "echeances": [{"date": e.get("DATE"), "iso0": i(e.get("ISO0")), "pluie_neige": i(e.get("PLUIENEIGE")), "v1": i(e.get("FF1")), "d1": e.get("DD1"), "v2": i(e.get("FF2")), "d2": e.get("DD2"), "ciel": i(e.get("TEMPSSENSIBLE"))} for e in meteo.findall("ECHEANCE")]},
         "risques7j": [[e.get("DATE")[:10], i(e.get("RISQUEMAXI"))] for e in root.findall("./BSH/RISQUES/RISQUE")],
     }
+
+
+def zone(outing):
+    """Massif du bulletin pour une sortie. Skitour n'a qu'un massif « Ecrins » : on le coupe par les coordonnées du sommet."""
+    massif = str((outing.get("massif") or {}).get("id"))
+    if massif == "12":
+        return "8"
+    tops = outing.get("sommets") or []
+    place = (tops if isinstance(tops, list) else list(tops.values()))[:1] or [outing.get("depart") or {}]
+    try:
+        lat, lng = float(place[0]["lat"]), float(place[0]["lng"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if massif != "7" or lng > 6.42:
+        return None
+    return "15" if lat >= 44.86 else "19"
+
+
+def read_outings(now):
+    """Dernières sorties Skitour par massif : des faits, l'auteur et l'identifiant pour le lien."""
+    found = {mid: [] for mid in MASSIFS}
+    for massif, limit in (("12", 40), ("7", 150)):
+        req = urllib.request.Request(f"https://skitour.fr/api/sorties?m={massif}&j={OUTING_DAYS}&c=1&l={limit}", headers={"cle": SKITOUR_KEY, "User-Agent": "nivo-neige"})
+        time.sleep(1)
+        with urllib.request.urlopen(req, timeout=40) as r:
+            rows = json.loads(r.read().decode("utf-8", "replace"))
+        if isinstance(rows, dict) and "ERROR" in rows:
+            raise ValueError("Skitour a refusé la demande")
+        for o in rows if isinstance(rows, list) else rows.values():
+            mid = zone(o)
+            if mid is None or len(found[mid]) >= OUTINGS:
+                continue
+            tops = o.get("sommets") or []
+            top = (tops if isinstance(tops, list) else list(tops.values()))[:1]
+            topos = o.get("topos") or []
+            topo = (topos if isinstance(topos, list) else list(topos.values()))[:1]
+            name = top[0].get("sommet") if top else topo[0].get("nom") if topo else (o.get("depart") or {}).get("depart")
+            found[mid].append({
+                "id": int(o["id"]), "nom": html.unescape(name or "Sortie").replace("\xa0", " ").strip(), "alt": num(top[0].get("altitude")) if top else None,
+                "date": datetime.fromtimestamp(int(o["date"]) + 7200, timezone.utc).strftime("%Y-%m-%d"), "expo": o.get("orientation") or None, "d": num(o.get("denivele")),
+                "ski": o.get("dif_ski") or None, "note": num(o.get("skiabilite")), "par": html.unescape((o.get("auteur") or {}).get("pseudo") or ""),
+            })
+    return found
 
 
 def load(name, default):
@@ -163,7 +226,8 @@ def main():
         sys.exit("Secret METEOFRANCE_API_KEY absent ou vide.")
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     hist = update_history(load("historique.json", {}), now)
-    bulletins = load("neige.json", {}).get("bera", {})   # un bulletin non relu garde ses propres dates de validité
+    before = load("neige.json", {})
+    bulletins = {k: v for k, v in before.get("bera", {}).items() if k in MASSIFS}   # un bulletin non relu garde ses propres dates de validité
     read = 0
     for mid in MASSIFS:
         code, xml = get("DPBRA/v1/massif/BRA", **{"id-massif": mid, "format": "xml"})
@@ -179,8 +243,15 @@ def main():
     print(f"{fresh}/{len(STATIONS)} nivôses à jour, {read}/{len(MASSIFS)} bulletins relus")
     if not fresh and not read:
         sys.exit("Rien n'a pu être lu : les fichiers restent tels quels.")
+    outings, outings_at = before.get("sorties", {}), before.get("sorties_maj")
+    if SKITOUR_KEY:
+        try:
+            outings, outings_at = read_outings(now), datetime.now(timezone.utc).strftime(FMT)
+            print("Sorties Skitour :", {MASSIFS[k]: len(v) for k, v in outings.items()})
+        except Exception as e:
+            print(f"Skitour non relu : {type(e).__name__}")
     save("historique.json", hist)
-    save("neige.json", {"maj": datetime.now(timezone.utc).strftime(FMT), "source": "Météo-France, Licence Ouverte 2.0", "nivoses": nivoses, "bera": bulletins})
+    save("neige.json", {"maj": datetime.now(timezone.utc).strftime(FMT), "source": "Météo-France, Licence Ouverte 2.0 ; Skitour", "nivoses": nivoses, "bera": bulletins, "sorties": outings, "sorties_maj": outings_at})
 
 
 if __name__ == "__main__":
