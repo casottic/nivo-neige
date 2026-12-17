@@ -9,6 +9,7 @@ Sources : Météo-France (Licence Ouverte 2.0) ; Skitour (faits et lien vers la 
 import html
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -209,7 +210,8 @@ def read_outings(now):
             found[mid].append(row)
             try:
                 if float(o.get("dif_ski") or 0) >= STEEP:
-                    voie = html.unescape(topo[0].get("nom") or "").replace("\xa0", " ").strip() if topo else ""
+                    names = [html.unescape(t.get("nom") or "").replace("\xa0", " ").strip() for t in (topos if isinstance(topos, list) else topos.values())]
+                    voie = next((n for n in names if re.search(r"couloir|face|goulotte|éperon|pente", n, re.I)), "")   # sinon le sommet : le topo cité est souvent l'itinéraire normal
                     steep[mid].append({**row, "voie": voie or row["nom"]})
             except ValueError:
                 pass
