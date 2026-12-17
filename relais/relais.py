@@ -209,11 +209,12 @@ def read_outings(now):
             found[mid].append(row)
             try:
                 if float(o.get("dif_ski") or 0) >= STEEP:
-                    steep[mid].append(row)
+                    voie = html.unescape(topo[0].get("nom") or "").replace("\xa0", " ").strip() if topo else ""
+                    steep[mid].append({**row, "voie": voie or row["nom"]})
             except ValueError:
                 pass
-    latest = lambda rows: sorted(rows, key=lambda x: x["date"], reverse=True)[:OUTINGS]
-    return {k: latest(v) for k, v in found.items()}, {k: latest(v) for k, v in steep.items()}
+    latest = lambda rows, most: sorted(rows, key=lambda x: x["date"], reverse=True)[:most]
+    return {k: latest(v, OUTINGS) for k, v in found.items()}, {k: latest(v, 20) for k, v in steep.items()}
 
 
 def load(name, default):
