@@ -34,7 +34,7 @@ KEEP_DAYS = 8
 DATA = Path("data")
 KEY = os.environ.get("METEOFRANCE_API_KEY", "").strip()
 SKITOUR_KEY = os.environ.get("SKITOUR_API_KEY", "").strip()
-OUTING_DAYS, OUTINGS, STEEP = 21, 12, 4.2   # STEEP : cotation ski à partir de laquelle une sortie est « raide »
+OUTING_DAYS, OUTINGS, STEEP = 21, 12, 4.1   # STEEP : cotation ski à partir de laquelle une sortie est « raide »
 FMT = "%Y-%m-%dT%H:%MZ"
 
 
