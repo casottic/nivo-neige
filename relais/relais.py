@@ -33,7 +33,7 @@ KEEP_DAYS = 8
 DATA = Path("data")
 KEY = os.environ.get("METEOFRANCE_API_KEY", "").strip()
 SKITOUR_KEY = os.environ.get("SKITOUR_API_KEY", "").strip()
-OUTING_DAYS, OUTINGS = 21, 12
+OUTING_DAYS, OUTINGS, STEEP = 21, 12, 4.2   # STEEP : cotation ski à partir de laquelle une sortie est « raide »
 FMT = "%Y-%m-%dT%H:%MZ"
 
 
@@ -183,9 +183,9 @@ def zone(outing):
 
 
 def read_outings(now):
-    """Dernières sorties Skitour par massif : des faits, l'auteur et l'identifiant pour le lien."""
-    found = {mid: [] for mid in MASSIFS}
-    for massif, limit in (("12", 40), ("7", 150)):
+    """Sorties Skitour par massif, (toutes, raides) : des faits, l'auteur et l'identifiant pour le lien."""
+    found, steep = {mid: [] for mid in MASSIFS}, {mid: [] for mid in MASSIFS}
+    for massif, limit in (("12", 300), ("7", 300)):
         req = urllib.request.Request(f"https://skitour.fr/api/sorties?m={massif}&j={OUTING_DAYS}&c=1&l={limit}", headers={"cle": SKITOUR_KEY, "User-Agent": "nivo-neige"})
         time.sleep(1)
         with urllib.request.urlopen(req, timeout=40) as r:
@@ -194,19 +194,26 @@ def read_outings(now):
             raise ValueError("Skitour a refusé la demande")
         for o in rows if isinstance(rows, list) else rows.values():
             mid = zone(o)
-            if mid is None or len(found[mid]) >= OUTINGS:
+            if mid is None:
                 continue
             tops = o.get("sommets") or []
             top = (tops if isinstance(tops, list) else list(tops.values()))[:1]
             topos = o.get("topos") or []
             topo = (topos if isinstance(topos, list) else list(topos.values()))[:1]
             name = top[0].get("sommet") if top else topo[0].get("nom") if topo else (o.get("depart") or {}).get("depart")
-            found[mid].append({
+            row = {
                 "id": int(o["id"]), "nom": html.unescape(name or "Sortie").replace("\xa0", " ").strip(), "alt": num(top[0].get("altitude")) if top else None,
                 "date": datetime.fromtimestamp(int(o["date"]) + 7200, timezone.utc).strftime("%Y-%m-%d"), "expo": o.get("orientation") or None, "d": num(o.get("denivele")),
                 "ski": o.get("dif_ski") or None, "note": num(o.get("skiabilite")), "par": html.unescape((o.get("auteur") or {}).get("pseudo") or ""),
-            })
-    return found
+            }
+            found[mid].append(row)
+            try:
+                if float(o.get("dif_ski") or 0) >= STEEP:
+                    steep[mid].append(row)
+            except ValueError:
+                pass
+    latest = lambda rows: sorted(rows, key=lambda x: x["date"], reverse=True)[:OUTINGS]
+    return {k: latest(v) for k, v in found.items()}, {k: latest(v) for k, v in steep.items()}
 
 
 def load(name, default):
@@ -243,15 +250,15 @@ def main():
     print(f"{fresh}/{len(STATIONS)} nivôses à jour, {read}/{len(MASSIFS)} bulletins relus")
     if not fresh and not read:
         sys.exit("Rien n'a pu être lu : les fichiers restent tels quels.")
-    outings, outings_at = before.get("sorties", {}), before.get("sorties_maj")
+    outings, steep, outings_at = before.get("sorties", {}), before.get("raides", {}), before.get("sorties_maj")
     if SKITOUR_KEY:
         try:
-            outings, outings_at = read_outings(now), datetime.now(timezone.utc).strftime(FMT)
-            print("Sorties Skitour :", {MASSIFS[k]: len(v) for k, v in outings.items()})
+            (outings, steep), outings_at = read_outings(now), datetime.now(timezone.utc).strftime(FMT)
+            print("Sorties Skitour :", {MASSIFS[k]: (len(v), len(steep[k])) for k, v in outings.items()})
         except Exception as e:
             print(f"Skitour non relu : {type(e).__name__}")
     save("historique.json", hist)
-    save("neige.json", {"maj": datetime.now(timezone.utc).strftime(FMT), "source": "Météo-France, Licence Ouverte 2.0 ; Skitour", "nivoses": nivoses, "bera": bulletins, "sorties": outings, "sorties_maj": outings_at})
+    save("neige.json", {"maj": datetime.now(timezone.utc).strftime(FMT), "source": "Météo-France, Licence Ouverte 2.0 ; Skitour", "nivoses": nivoses, "bera": bulletins, "sorties": outings, "raides": steep, "sorties_maj": outings_at})
 
 
 if __name__ == "__main__":
