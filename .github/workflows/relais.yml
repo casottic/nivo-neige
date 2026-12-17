@@ -1,0 +1,34 @@
+name: Relais nivôses et BERA
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # chaque heure ; GitHub peut prendre du retard
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["relais/**", ".github/workflows/relais.yml"]
+
+permissions:
+  contents: write   # pour publier data/
+
+concurrency:
+  group: relais
+
+jobs:
+  relais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Lire Météo-France
+        env:
+          METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
+        run: python3 relais/relais.py
+      - name: Publier les données
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Relevé $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git pull -q --rebase && git push -q
