@@ -216,7 +216,7 @@ def read_outings(now):
             except ValueError:
                 pass
     latest = lambda rows, most: sorted(rows, key=lambda x: x["date"], reverse=True)[:most]
-    return {k: latest(v, OUTINGS) for k, v in found.items()}, {k: latest(v, 20) for k, v in steep.items()}
+    return {k: latest(v, OUTINGS) for k, v in found.items()}, {k: latest(v, 50) for k, v in steep.items()}
 
 
 def load(name, default):
