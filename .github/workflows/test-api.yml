@@ -15,7 +15,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: Chercher les images des webcams
+      - name: Cherche
+        env:
+          METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
         run: python3 test/test_webcams.py
       - uses: actions/upload-artifact@v4
         with:
