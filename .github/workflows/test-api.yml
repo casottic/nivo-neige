@@ -17,3 +17,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Chercher les images des webcams
         run: python3 test/test_webcams.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: pages/replies.json
+          retention-days: 1
