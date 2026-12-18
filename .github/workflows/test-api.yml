@@ -3,7 +3,7 @@ name: Test des API
 on:
   push:
     branches: [test-api]
-    paths: ["test/test_skitour.py", ".github/workflows/test-api.yml"]
+    paths: ["test/test_webcams.py", ".github/workflows/test-api.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +15,5 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: Interroger Skitour et l'historique des nivôses
-        env:
-          METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
-          SKITOUR_API_KEY: ${{ secrets.SKITOUR_API_KEY }}
-        run: python3 test/test_skitour.py
+      - name: Chercher les images des webcams
+        run: python3 test/test_webcams.py
