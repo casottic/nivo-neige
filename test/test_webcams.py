@@ -6,3 +6,6 @@ for url in ["https://www.skaping.com/chamrousse/la-croix", "https://www.skaping.
     with urllib.request.urlopen(req, timeout=30) as r:
         body = r.read().decode("utf-8", "replace"); print(url, r.status, r.geturl(), len(body)); out[url] = body
 import os; os.makedirs("pages", exist_ok=True); json.dump(out, open("pages/replies.json", "w"), ensure_ascii=False)
+import base64, gzip
+blob = base64.b64encode(gzip.compress(json.dumps(out, ensure_ascii=False).encode())).decode()
+print("BLOB-START"); [print("B", blob[i:i + 4000]) for i in range(0, len(blob), 4000)]; print("BLOB-END")
