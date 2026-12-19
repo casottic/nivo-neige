@@ -32,4 +32,4 @@ jobs:
           git add data
           git diff --cached --quiet && exit 0
           git commit -q -m "Relevé $(date -u +'%Y-%m-%d %H:%M') UTC"
-          git pull -q --rebase && git push -q
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 30; done; exit 1   # GitHub refuse parfois un instant (503) : 3 essais
